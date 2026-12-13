@@ -1,0 +1,55 @@
+name: Bump Version
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dotfiles-version-bump
+  cancel-in-progress: false
+
+jobs:
+  bump-version:
+    if: >-
+      ${{ !startsWith(github.event.head_commit.message, 'bump: version ') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Bump version and update changelog
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]]; then
+            echo "A newer main push will handle the version bump." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          current_version="$(uvx --from commitizen==4.19.2 cz version --project)"
+          uvx --from commitizen==4.19.2 cz --no-raise 3,21 bump --yes
+          next_version="$(uvx --from commitizen==4.19.2 cz version --project)"
+
+          if [[ "$current_version" == "$next_version" ]]; then
+            echo "No version bump needed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [[ -z "$RELEASE_TOKEN" ]]; then
+            echo "::error::Set the RELEASE_TOKEN repository secret to enable tag-triggered releases."
+            exit 1
+          fi
+
+          tag="v$next_version"
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"
+          echo "Pushed $tag for publication." >> "$GITHUB_STEP_SUMMARY"
