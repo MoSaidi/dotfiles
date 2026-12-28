@@ -1,0 +1,25 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/pre-commit-config.json
+default_install_hook_types:
+  - pre-commit
+  - commit-msg
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+  - repo: local
+    hooks:
+      - id: validate-sops
+        name: Check SOPS encryption
+        language: system
+        entry: >-
+          bash -ec 'for file do
+            status=$(sops filestatus "$file")
+            if ! grep -Eq "\"encrypted\"[[:space:]]*:[[:space:]]*true" <<< "$status"; then
+              echo "Missing SOPS encryption in $file" >&2
+              exit 1
+            fi
+          done' --
+        files: '.*\.secret\.(json|ya?ml)$'
